@@ -1,0 +1,4 @@
+# Keep line endings deterministic: the repo stores LF, and the Linux CI
+# runner needs LF for the Makefile and the shell steps.
+* text=auto eol=lf
+*.ps1 text eol=crlf

@@ -1,0 +1,32 @@
+# simulation build output
+build/
+build_xsim/
+results/
+mutants/work/
+
+# Icarus / GTKWave
+*.vvp
+*.vcd
+*.fst
+
+# Vivado XSim
+xsim.dir/
+*.jou
+*.pb
+*.wdb
+webtalk*.log
+webtalk*.jou
+xvlog.log
+xelab.log
+xsim.log
+
+# python
+__pycache__/
+*.pyc
+
+# editors / OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
