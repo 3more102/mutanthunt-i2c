@@ -65,13 +65,24 @@ foreach ($t in $Tests) {
     $out = & cmd /c "xsim mh_i2c -runall -testplusarg ""TEST=$t"" -testplusarg ""VERB=1"" -log $work/$t.log 2>&1"
     $line = $out | Where-Object { $_ -match "TEST_RESULT:" } | Select-Object -First 1
     $cov  = $out | Where-Object { $_ -match "covergroups:" } | Select-Object -First 1
-    $asrt = ($out | Where-Object { $_ -match 'Assertion|assert' }).Count
-    if ($line -match "PASS") {
+
+    # A failing concurrent assertion reaches the log through $error, which
+    # XSim prints as "Error: <message>" - the word "assert" never appears.
+    # Matching on it counted every real assertion failure as zero, and since
+    # the verdict came only from the testbench's own TEST_RESULT line, this
+    # tier would report [ok] for a design that violated its assertions on
+    # every bit.  Both halves of that are fixed here.
+    $asrtLines = $out | Where-Object { $_ -match '^\s*Error:' }
+    $asrt      = $asrtLines.Count
+
+    if (($line -match "PASS") -and ($asrt -eq 0)) {
         Write-Host ("  [ok  ] {0,-14} {1}" -f $t, $cov) -ForegroundColor Green
     } else {
         $fails++
-        Write-Host ("  [FAIL] {0,-14} {1}" -f $t, $line) -ForegroundColor Red
-        $out | Where-Object { $_ -match "ERROR|Assertion" } | Select-Object -First 8 |
+        $why = if ($asrt -gt 0) { "$asrt assertion failure(s)" } else { $line }
+        Write-Host ("  [FAIL] {0,-14} {1}" -f $t, $why) -ForegroundColor Red
+        $asrtLines + ($out | Where-Object { $_ -match "ERROR" }) |
+            Select-Object -Unique -First 6 |
             ForEach-Object { Write-Host "         $_" }
         if (-not $KeepGoing) { break }
     }

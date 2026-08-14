@@ -168,12 +168,29 @@ genuine holes:
     assertion lives in the XSim tier, which is why the Icarus campaign
     reports M31 live regardless.
 
-    Status of that assertion, stated precisely: it elaborates and passes
-    against the correct RTL under XSim.  It has **not** yet been run
-    against the M31 mutant, so "this assertion kills M31" is at present a
-    design intent rather than a measured result.  Anyone with Vivado can
-    settle it by applying M31 to `rtl/i2c_bit_ctrl.sv` and re-running
-    `scripts/run_xsim.ps1`.
+    **Measured, not asserted.**  With M31 applied to
+    `rtl/i2c_bit_ctrl.sv`, XSim reports 49 assertion failures in `smoke`
+    and 149 in `write_read`, and both tests fail:
+
+    ```
+      [FAIL] smoke          49 assertion failure(s)
+             Error: BIT: cmd_ack pulsed before the command's last phase
+      [FAIL] write_read     149 assertion failure(s)
+    ```
+
+    With the mutant removed, all 14 XSim tests pass and all 17 assertions
+    hold.  So M31 is killed in the XSim tier and survives only in the
+    portable Icarus tier, which cannot compile concurrent assertions.
+
+    Checking this turned up a bug in the tier itself, which is the more
+    useful finding.  `run_xsim.ps1` counted assertion failures by matching
+    `Assertion|assert`, but XSim renders `$error` as `Error: <message>` —
+    the word never appears.  Every real failure counted as zero, and the
+    verdict came only from the testbench's own `TEST_RESULT` line, so the
+    tier printed `[ok]` for a design violating its assertions on almost
+    every bit.  Both halves are fixed: failures are matched on `^Error:`,
+    and any non-zero count now fails the test.  **The assertion tier was
+    reporting green without ever being able to fail.**
 
   Note what `equiv.py` does and does not prove.  "Identical over these
   tests" is strong evidence, not a theorem — a stimulus nobody has written

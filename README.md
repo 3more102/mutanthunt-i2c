@@ -187,10 +187,17 @@ $ python3 scripts/equiv.py M31 M32
   paced by software polling STATUS, so the wire-level monitor cannot demand
   a fixed duration of it without failing on legal traffic. The contract
   belongs white-box, and is stated as the bound assertion
-  `a_ack_only_on_last_phase` in the XSim tier — which passes against the
-  correct RTL but has not yet been run against the mutant, so that kill is
-  intent rather than measurement. [docs/MUTATION.md](docs/MUTATION.md) says
-  so plainly.
+  `a_ack_only_on_last_phase` in the XSim tier. Injecting M31 there produces
+  **49 assertion failures in `smoke` and 149 in `write_read`**, so it is
+  killed — just not by the portable tier, which cannot compile concurrent
+  assertions.
+
+Checking that claim found a bug worth more than the claim itself: the XSim
+runner counted assertion failures by matching `Assertion|assert`, but XSim
+renders `$error` as `Error: …` — so every failure counted as zero, and the
+verdict came only from the testbench's own result line. **The assertion tier
+was reporting green without being able to fail.** Fixed, and the whole suite
+still passes 14/14 with the stricter check.
 
 Reporting 36/38 with both survivors characterised is worth more than a
 100% that was never pushed on.
