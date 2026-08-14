@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Icarus Verilog
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+          iverilog -V | head -1
+
+      - name: Lint (elaborate DUT and environment with warnings)
+        run: make lint
+
+      - name: Regression
+        run: python3 scripts/regress.py
+
+      - name: Mutation campaign
+        run: python3 scripts/mutate.py --jobs 2
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            cat results/regression.md
+            echo
+            cat results/mutation.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-results
+          path: results/
