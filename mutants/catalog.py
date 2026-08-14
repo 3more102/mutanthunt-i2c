@@ -211,4 +211,105 @@ MUTANTS = [
       cmd_wr  <= 1'b0;
     end""",
     ),
+
+    # ======================================================================
+    # Second wave: subtle defects.
+    #
+    # M01-M26 are mostly coarse - tie a signal off, invert it, swap two
+    # expressions - and a testbench that only catches those has proved very
+    # little.  The mutants below change a range bound by one, move an action
+    # one phase earlier, or widen a condition slightly.  Each one leaves the
+    # design working for the common case and only shows up in a specific
+    # sequence, which is exactly where real bugs live.
+    # ======================================================================
+
+    # ---------------- bit engine ------------------------------------------
+    dict(
+        id="M27", file="i2c_bit_ctrl.sv", name="stretch_compensation_off_by_one",
+        expect="P5: SCL high time one PCLK long - every rise looks like a "
+               "1-cycle stretch",
+        old="wire slave_wait = scl_oen_dly[2] & ~scl_s;",
+        new="wire slave_wait = scl_oen_dly[1] & ~scl_s;",
+    ),
+    dict(
+        id="M28", file="i2c_bit_ctrl.sv", name="own_stop_looks_foreign",
+        expect="arb: our own STOP raises AL, because the phase that actually "
+               "releases SDA is outside the exclusion window",
+        old="(state <= ST_STOP_D);",
+        new="(state <= ST_STOP_C);",
+    ),
+    dict(
+        id="M29", file="i2c_bit_ctrl.sv", name="al_sticky_in_bit_engine",
+        expect="arb_lost: AL never clears, so the core can never restart",
+        old="else        al <= arb_lost;",
+        new="else        al <= arb_lost | al;",
+    ),
+    dict(
+        id="M30", file="i2c_bit_ctrl.sv", name="no_sda_check_during_start",
+        expect="a collision while we drive the START is missed",
+        old="ST_START_C: begin nscl = 1'b1; nsda = 1'b1; nchk = 1'b1;   end",
+        new="ST_START_C: begin nscl = 1'b1; nsda = 1'b1; nchk = 1'b0;   end",
+    ),
+    dict(
+        id="M31", file="i2c_bit_ctrl.sv", name="write_ack_one_phase_early",
+        expect="P5: the byte engine advances before the bit is finished, so "
+               "the SCL low time is short by one phase",
+        old="if (state == ST_START_E || state == ST_WR_D ||",
+        new="if (state == ST_START_E || state == ST_WR_C ||",
+    ),
+    dict(
+        id="M32", file="i2c_bit_ctrl.sv", name="read_sample_one_phase_early",
+        expect="expected equivalent: RD_B is also inside the SCL high window "
+               "and the slave's data is already stable there",
+        old="if (state == ST_RD_C) dout <= sda_s;",
+        new="if (state == ST_RD_B) dout <= sda_s;",
+    ),
+
+    # ---------------- byte engine -----------------------------------------
+    dict(
+        id="M33", file="i2c_byte_ctrl.sv", name="repeated_start_byte_seven_bits",
+        expect="scoreboard/P1: the byte after a repeated START is one bit short",
+        old="""        B_START: begin
+          if (core_ack) begin
+            dcnt <= 3'd7;""",
+        new="""        B_START: begin
+          if (core_ack) begin
+            dcnt <= 3'd6;""",
+    ),
+    dict(
+        id="M34", file="i2c_byte_ctrl.sv", name="rxack_captured_after_read",
+        expect="STATUS.RXACK is overwritten with the last data bit of a read, "
+               "even though the master drove that ACK itself",
+        old="if (write) ack_out <= core_rxd;",
+        new="ack_out <= core_rxd;",
+    ),
+    dict(
+        id="M35", file="i2c_byte_ctrl.sv", name="go_ignores_cmd_ack",
+        expect="the finishing pulse re-triggers the command it just completed",
+        old="wire go = (start | read | write | stop) & ~cmd_ack;",
+        new="wire go = (start | read | write | stop);",
+    ),
+
+    # ---------------- CSR block -------------------------------------------
+    dict(
+        id="M36", file="i2c_master.sv", name="al_flag_cleared_by_any_cmd",
+        expect="STATUS.AL is cleared by a CMD write that does not request a "
+               "START, so software can lose the report",
+        old="else if (cmd_write & pwdata[CMD_STA])        st_al <= 1'b0;",
+        new="else if (cmd_write)                          st_al <= 1'b0;",
+    ),
+    dict(
+        id="M37", file="i2c_master.sv", name="tip_excludes_stop",
+        expect="TIP reads low during a STOP-only command, so a CMD write can "
+               "land on top of it",
+        old="wire       tip = cmd_sta | cmd_sto | cmd_rd | cmd_wr;",
+        new="wire       tip = cmd_sta | cmd_rd | cmd_wr;",
+    ),
+    dict(
+        id="M38", file="i2c_master.sv", name="cmd_not_cleared_on_al",
+        expect="arb_lost: the CMD bits survive arbitration loss, so TIP stays "
+               "high and the core is wedged",
+        old="end else if (done | al_pulse) begin",
+        new="end else if (done) begin",
+    ),
 ]

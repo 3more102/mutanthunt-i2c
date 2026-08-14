@@ -123,6 +123,46 @@ module i2c_reg_api;
   endtask
 
   //----------------------------------------------------------------------
+  // Issue one CMD and prove TIP brackets it.
+  //
+  // TIP is the interlock that stops software dropping a second command on
+  // top of a live one, so it has to report *every* command type - including
+  // START-only and STOP-only, which move no data and are easy to leave out
+  // of the term.  `issue` above only ever samples STATUS after the command
+  // has retired, so on its own it can never see TIP high.
+  //----------------------------------------------------------------------
+  task automatic issue_check_tip (
+    input sta, input sto, input rd, input wr, input ackbit, input string what
+  );
+    reg [31:0] cmdw, st;
+    reg        timeout;
+    begin
+      cmdw          = 32'h0;
+      cmdw[CMD_STA] = sta;
+      cmdw[CMD_STO] = sto;
+      cmdw[CMD_RD]  = rd;
+      cmdw[CMD_WR]  = wr;
+      cmdw[CMD_ACK] = ackbit;
+      tb_top.u_apb.write(ADDR_CMD, cmdw);
+      tb_top.u_cov.sample_cmd(sta, sto, rd, wr, ackbit);
+
+      tb_top.u_apb.read(ADDR_STATUS, st);
+      tb_top.u_log.check(st[ST_TIP] === 1'b1,
+        {"STATUS.TIP must be high while a ", what, " command is running"});
+
+      wait_done(timeout);
+
+      tb_top.u_apb.read(ADDR_STATUS, st);
+      tb_top.u_log.check(st[ST_TIP] === 1'b0,
+        {"STATUS.TIP must be low once the ", what, " command has retired"});
+
+      cmdw           = 32'h0;
+      cmdw[CMD_IACK] = 1'b1;
+      tb_top.u_apb.write(ADDR_CMD, cmdw);
+    end
+  endtask
+
+  //----------------------------------------------------------------------
   // one transmitted byte (address byte when sta = 1)
   //----------------------------------------------------------------------
   task automatic tx_byte (

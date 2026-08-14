@@ -54,6 +54,11 @@ module i2c_monitor #(
   time    last_high_ns, last_low_ns;
   reg     timing_en;
   integer exp_phase_ns;     // one bus phase = (prescale+1) * PCLK
+  // Both SCL edges are produced by a register clocked on PCLK, so a correct
+  // design lands on an exact multiple of PCLK_PERIOD_NS and this check can be
+  // exact.  It used to allow one whole PCLK of slack, which is precisely the
+  // error a one-stage mistake in the stretch compensation produces - the
+  // mutation campaign found that hole (M27).
   integer timing_tol_ns;
 
   initial begin
@@ -74,7 +79,7 @@ module i2c_monitor #(
     last_low_ns       = 0;
     timing_en         = 1'b0;
     exp_phase_ns      = 0;
-    timing_tol_ns     = PCLK_PERIOD_NS;
+    timing_tol_ns     = 0;
     n_stretch_seen    = 0;
     suppress          = 0;
     pending_bit       = 1'b0;

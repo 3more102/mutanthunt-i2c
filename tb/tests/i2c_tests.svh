@@ -96,6 +96,11 @@
       // TIP is clear again once everything retired
       u_apb.read(ADDR_STATUS, d);
       u_log.check(d[ST_TIP] === 1'b0, "TIP must clear when the command retires");
+
+      // TIP must also cover the commands that carry no data.  Checking it
+      // only on a START+WRITE leaves a term free to go missing.
+      u_api.issue_check_tip(1'b1, 1'b0, 1'b0, 1'b0, 1'b0, "START-only");
+      u_api.issue_check_tip(1'b0, 1'b1, 1'b0, 1'b0, 1'b0, "STOP-only");
     end
   endtask
 
@@ -103,8 +108,9 @@
   // 3. write_read: multi byte burst out and back
   //======================================================================
   task automatic test_write_read;
-    reg     ok;
-    integer k;
+    reg        ok;
+    reg [31:0] st;
+    integer    k;
     begin
       u_api.configure(PRESCALE_DEF, 1'b0);
       u_mon.arm_timing(PRESCALE_DEF);
@@ -123,6 +129,14 @@
       u_sb.check_mem(8'h7F, 8'hFF);
       u_api.mem_read(SLAVE_ADDR, 8'h7F, 1, ok);
       u_log.check(ok, "single byte read reported a failure");
+
+      // RXACK reports the ACK for a byte the *master* sent.  During a read
+      // the master drives the ACK bit itself, so RXACK must not move - the
+      // byte just read back was 0xFF, whose last bit would show up as a
+      // NACK if the read path were allowed to write this flag.
+      u_api.get_status(st);
+      u_log.check(st[ST_RXACK] === 1'b0,
+        "STATUS.RXACK must reflect the last byte the master transmitted, not a data bit sampled during a read");
 
       // and a zero data byte, for the byte value bins
       u_api.mem_write(SLAVE_ADDR, 8'h7E, 8'h00, ok);
@@ -252,6 +266,33 @@
       u_sb.check_mem(8'h30, 8'h77);
       u_api.get_status(st);
       u_log.check(st[ST_AL] === 1'b0, "STATUS.AL must clear on the next START");
+
+      // Second scenario: lose the bus during the START setup, before the DUT
+      // has driven the condition at all.  The first case only covers a
+      // collision on a data bit, which leaves the check over the START
+      // phases free to be removed without any test noticing.
+      u_mon.expect_disruption(4);
+      u_apb.write(ADDR_TXR, {24'h0, SLAVE_ADDR, I2C_WRITE});
+      fork
+        u_api.issue(1'b1, 1'b0, 1'b0, 1'b1, 1'b0, al, rxr, rxack, to);
+        // one phase is (PRESCALE_DEF+1)*20 ns = 200 ns, measured from the SCL
+        // rise: START_B 0-200, START_C 200-400, START_D 400-600 (the DUT's own
+        // SDA fall), START_E 600-800 with SCL low.  Take SDA inside C and give
+        // it back inside E.
+        u_oth.steal_during_start(250, 450);
+      join
+
+      u_log.check(!to, "arb_lost: command never retired after a START collision");
+      u_log.check(al === 1'b1,
+        "STATUS.AL must be set when another master takes SDA during our START setup");
+      u_log.check(dut_sda_oen === 1'b1 && dut_scl_oen === 1'b1,
+        "the DUT must release the bus after losing arbitration during a START");
+
+      u_mon.reset_decode();
+      u_sb.flush();
+      u_api.mem_write(SLAVE_ADDR, 8'h32, 8'h55, ok);
+      u_log.check(ok, "no recovery after losing arbitration during a START");
+      u_sb.check_mem(8'h32, 8'h55);
     end
   endtask
 
