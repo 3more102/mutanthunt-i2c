@@ -116,10 +116,13 @@ module i2c_bit_sva (
   input logic        ena
 );
 
-  localparam [4:0] ST_IDLE  = 5'd0;
-  localparam [4:0] ST_WR_C  = 5'd8;
-  localparam [4:0] ST_RD_C  = 5'd12;
-  localparam [4:0] ST_STOP_D = 5'd17;
+  localparam [4:0] ST_IDLE    = 5'd0;
+  localparam [4:0] ST_START_E = 5'd5;
+  localparam [4:0] ST_WR_C    = 5'd8;
+  localparam [4:0] ST_WR_D    = 5'd9;
+  localparam [4:0] ST_RD_C    = 5'd12;
+  localparam [4:0] ST_RD_D    = 5'd13;
+  localparam [4:0] ST_STOP_D  = 5'd17;
 
 
   // open drain: the pad data is hard wired low, the enable does the work
@@ -147,6 +150,22 @@ module i2c_bit_sva (
     assert property (@(posedge clk) disable iff (!rst_n)
       cmd_ack |-> $past(state) != ST_IDLE)
       else $error("BIT: cmd_ack pulsed without a command in flight");
+
+  // ...and only out of the last phase of one.
+  //
+  // Acknowledging one phase early lets the byte engine issue the next
+  // command before the current bit has finished, which pulls everything
+  // after it a whole phase earlier.  The wire level monitor cannot catch
+  // that: the place it shows up is a byte boundary, and there the gap is
+  // normally paced by software polling STATUS, so no fixed duration can be
+  // required of it.  This is the white box counterpart to that blind spot -
+  // the timing contract stated where it is actually decided.  Mutant M31
+  // lives in exactly this gap.
+  a_ack_only_on_last_phase:
+    assert property (@(posedge clk) disable iff (!rst_n)
+      cmd_ack |-> ($past(state) == ST_START_E) || ($past(state) == ST_WR_D) ||
+                  ($past(state) == ST_RD_D)    || ($past(state) == ST_STOP_D))
+      else $error("BIT: cmd_ack pulsed before the command's last phase");
 
   // a stretching slave freezes the engine
   a_stretch_freezes_engine:

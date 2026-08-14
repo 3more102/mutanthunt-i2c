@@ -39,8 +39,15 @@ python3 scripts/mutate.py --only M09 --all-tests
 ## Result
 
 ```
-mutation score: 26/26 killed (100%)
+mutation score: 36/38 killed (94%)
 ```
+
+The catalog is in two waves.  **M01-M26** are coarse defects — tie a signal
+off, invert it, swap two expressions — and the suite kills all of them.
+**M27-M38** are deliberately subtle: a range bound moved by one, an action
+brought one phase earlier, a condition widened slightly.  Six of those
+twelve survived their first run.  Five were real holes and were closed;
+the remaining two are analysed under *Honest notes*.
 
 | id | injected defect | first killed by |
 |----|-----------------|-----------------|
@@ -70,6 +77,18 @@ mutation score: 26/26 killed (100%)
 | M24 | TIP always low | `csr` |
 | M25 | command bits never cleared | `smoke` |
 | M26 | disable does not abort the transfer | `disable_mid` |
+| M27 | stretch compensation off by one stage | `smoke` |
+| M28 | our own STOP counted as a foreign one | `smoke` |
+| M29 | AL latched sticky inside the bit engine | `arb_lost` |
+| M30 | no SDA check during the START setup | `arb_lost` |
+| M31 | write bit acknowledged one phase early | **survives** (see notes) |
+| M32 | read bit sampled one phase early | **survives** (equivalent) |
+| M33 | byte after a repeated START is 7 bits | `smoke` |
+| M34 | RXACK overwritten during a read | `write_read` |
+| M35 | `go` ignores the completion pulse | `smoke` |
+| M36 | AL cleared by any CMD write | `arb_lost` |
+| M37 | TIP does not cover STOP-only commands | `csr` |
+| M38 | CMD bits not cleared on arbitration loss | `arb_lost` |
 
 Machine readable results land in `results/mutation.md`.
 
@@ -89,6 +108,20 @@ one was closed by adding a checker or a test — not by deleting the mutant:
 That is the point of the exercise: five defects that a 100% covered,
 fully passing suite would have shipped.
 
+### The second wave
+
+A perfect score against coarse mutants is weak evidence, so twelve subtle
+ones were added afterwards.  **Six survived**, and five of those were
+genuine holes:
+
+| survivor | the hole it exposed | what was added |
+|---|---|---|
+| M27 stretch compensation off by one | the P5 timing rule allowed a tolerance of one whole PCLK — and the mutation's error is exactly one PCLK, so it landed on the boundary and slipped through the `>` comparison | tolerance set to **zero**.  Both SCL edges come from a register clocked on PCLK, so a correct design lands on an exact multiple and the check never needed slack |
+| M30 no SDA check during the START setup | the arbitration test synchronises on the DUT's own SDA fall, so it can only collide on a *data* bit; the check covering the START phases was never exercised.  A naive test still fails to isolate it — hold SDA past the first data bit and the ordinary data-bit check catches it instead | `steal_during_start()`: take SDA inside the setup window and release it while the DUT is itself driving SDA low, so the theft leaves no trace afterwards and the START check is the only thing that can notice |
+| M34 RXACK captured after a read | RXACK was only ever read after a write.  During a read the master drives the ACK bit itself, so the flag must not move | read back a byte of `0xFF` and assert RXACK still reports the last transmitted byte |
+| M37 TIP does not cover STOP-only | TIP was checked once, on a START+WRITE, which leaves any single term free to go missing | `issue_check_tip()` brackets a command with TIP high/low assertions and is run against START-only and STOP-only |
+| M36 / M38 AL flag handling | reachable once `arb_lost` was extended for M30 | — |
+
 ## Honest notes
 
 - **Early exit** means the table shows the *first* test that killed each
@@ -105,5 +138,45 @@ fully passing suite would have shipped.
   killable because of a second, unguarded write path.  The catalog is kept
   small and deliberate rather than auto-generated, which keeps this rare
   and reviewable.
+
+- **The two survivors are told apart mechanically, not by argument.**
+  `scripts/equiv.py` builds the clean and mutated RTL, runs the same tests
+  against both with `+WAVES`, and compares the transition list of the DUT's
+  two output pins.  Everything a testbench can observe is a function of
+  those waveforms, so if they match, no wire-level check could have
+  separated the designs:
+
+  ```bash
+  python3 scripts/equiv.py M31 M32
+  ```
+
+  - **M32 — read bit sampled one phase early: genuinely equivalent.**  Pin
+    waveforms are identical across `smoke`, `write_read`, `clock_stretch`,
+    `prescale` and `random` (1047 SCL transitions in `random` alone).  Both
+    sample points lie inside the SCL-high window, where I2C requires SDA to
+    be stable, so no *legal* stimulus can separate them.  Killing it would
+    mean writing a slave that violates the protocol.
+
+  - **M31 — write bit acknowledged one phase early: observable, but not
+    from the wire.**  The pins *do* differ: everything after the first read
+    shifts 200 ns (one phase) earlier.  The shift lands at a byte boundary,
+    and that gap is normally paced by software polling STATUS, so the
+    monitor cannot demand a fixed duration of it without failing on legal
+    traffic.  The contract belongs white-box instead, and is stated as
+    `a_ack_only_on_last_phase` in [`sva/i2c_sva.sv`](../sva/i2c_sva.sv):
+    `cmd_ack` may only pulse out of the final phase of a command.  That
+    assertion lives in the XSim tier, which is why the Icarus campaign
+    reports M31 live regardless.
+
+    Status of that assertion, stated precisely: it elaborates and passes
+    against the correct RTL under XSim.  It has **not** yet been run
+    against the M31 mutant, so "this assertion kills M31" is at present a
+    design intent rather than a measured result.  Anyone with Vivado can
+    settle it by applying M31 to `rtl/i2c_bit_ctrl.sv` and re-running
+    `scripts/run_xsim.ps1`.
+
+  Note what `equiv.py` does and does not prove.  "Identical over these
+  tests" is strong evidence, not a theorem — a stimulus nobody has written
+  might still separate them.  The tool reports it as exactly that.
 - The score is only meaningful for the defects in the catalog.  It says
   nothing about bug classes nobody thought to inject.

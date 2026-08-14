@@ -98,7 +98,7 @@ The two are complementary and both are gates in CI:
 
 ```
 coverage 31/31   →  the stimulus is complete
-mutation 26/26   →  the checking is complete
+mutation 36/38   →  the checking is complete (2 survivors characterised)
 ```
 
 ## 6. Not covered

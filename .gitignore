@@ -1,8 +1,10 @@
 # simulation build output
 build/
 build_xsim/
+build_equiv_*/
 results/
 mutants/work/
+mutants/equiv_work/
 
 # Icarus / GTKWave
 *.vvp
@@ -19,6 +21,8 @@ webtalk*.jou
 xvlog.log
 xelab.log
 xsim.log
+vivado.log
+xsim.covdb/
 
 # python
 __pycache__/

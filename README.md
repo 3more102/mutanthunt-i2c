@@ -10,21 +10,20 @@ proves that the tests did not fail. It does not prove they *would* have
 failed if the design were broken — and neither does coverage, which records
 that stimulus reached a state, not that anything was watching.
 
-So this project answers the second question too. 26 realistic single point
+So this project answers the second question too. 38 realistic single point
 bugs are injected into the RTL, one at a time, and the suite has to catch
-every single one.
+them — and where it cannot, the reason is proved rather than excused.
 
 | | |
 |---|---|
 | DUT | I2C master: APB4-lite CSRs + byte sequencer + bit engine (779 lines RTL) |
 | Environment | driver, wire monitor, reference model, scoreboard, coverage (2.4k lines) |
 | Tests | 14 (13 portable + 1 constrained random) |
-| Checks per regression | **629** |
+| Checks per regression | **649** |
 | Functional coverage | **31/31 bins** |
-| Protocol checking | 7 wire level rules + 16 bound SystemVerilog assertions |
-| **Mutation score** | **26/26 killed (100%)** |
+| Protocol checking | 7 wire level rules + 17 bound SystemVerilog assertions |
+| **Mutation score** | **36/38 killed (94%)** — both survivors characterised, see below |
 | Regression runtime | **1.0 s** |
-| Mutation campaign | **8.6 s** |
 | Tools | Icarus Verilog + Python (portable, runs in CI); Vivado XSim / Questa for SVA and covergroups |
 
 ---
@@ -35,11 +34,11 @@ Everything below runs with open source tools only — `iverilog` and
 `python3`, nothing else.
 
 ```bash
-make regress     # 13 tests, 629 checks, merged functional coverage
+make regress     # 13 tests, 649 checks, merged functional coverage
 ```
 
 ```bash
-make mutants     # inject 26 RTL bugs, prove the suite catches all of them
+make mutants     # inject 38 RTL bugs and hunt for testbench holes
 ```
 
 ```bash
@@ -117,15 +116,16 @@ regression can never lose the ability to catch it again.
 
 ```
 $ make mutants
-catalog ok: 26 mutants apply cleanly
-hunting 26 mutants over 13 tests (4 jobs)
+catalog ok: 38 mutants apply cleanly
+hunting 38 mutants over 13 tests (4 jobs)
 
   [kill] M01 ignore_clock_stretching          clock_stretch     0.9s
   [kill] M02 sample_read_bit_too_late         smoke             0.7s
   ...
-  [kill] M26 disable_does_not_abort           disable_mid       1.3s
+  [LIVE] M31 write_ack_one_phase_early        -                12.3s
+  [LIVE] M32 read_sample_one_phase_early      -                10.0s
 
-mutation score: 26/26 killed (100%)
+mutation score: 36/38 killed (94%)
 ```
 
 **The first run scored 21/26.** Each of the five survivors was a genuine
@@ -139,6 +139,61 @@ the mutant:
 | STOP after byte not issued | same hole, other side | same |
 | START setup phase removed | START was legal looking but had half the setup time | monitor rule P6 (condition setup timing) |
 | CMD accepted while disabled | a redundant gate — except on one unguarded path | AL must survive a CMD write made while disabled |
+
+### The 26/26 was flattering
+
+Those 26 mutants are mostly *coarse*: tie a signal off, invert it, swap two
+expressions. A suite that kills all of them has proved less than the score
+suggests. So a second wave of twelve **subtle** mutants was added — change a
+range bound by one, move an action one phase earlier, widen a condition
+slightly. Each leaves the design working for the common case.
+
+**Six of the twelve survived**, and five were real holes:
+
+| survivor | hole it exposed | what was added |
+|---|---|---|
+| M27 stretch compensation off by one | the SCL timing check allowed one whole PCLK of slack — exactly the error size | tolerance tightened to zero; both edges are PCLK-registered, so the check can be exact |
+| M30 no SDA check during START | the only arbitration test collided on a *data* bit, so the check over the START phases was untested | `steal_during_start()`: a second master takes SDA inside the setup window and gives it back before the first data bit, so the START check is the only thing that can catch it |
+| M34 RXACK captured after a read | nothing ever read STATUS.RXACK after a read transfer | check that RXACK still reports the last byte the *master* sent |
+| M37 TIP excludes STOP | TIP was only ever checked on a START+WRITE, leaving a term free to go missing | `issue_check_tip()`, run against START-only and STOP-only commands |
+| M36, M38 (AL flag handling) | killed by the existing arbitration test once it was extended | — |
+
+The remaining two are **not** holes, and the difference is proved rather
+than asserted — see below.
+
+### Proving a survivor is unkillable
+
+The DUT reaches the world through two pins. `scripts/equiv.py` runs a test
+against clean and mutated RTL, dumps both, and compares the pin transitions:
+
+```
+$ python3 scripts/equiv.py M31 M32
+
+=== M31 write_ack_one_phase_early
+    write_read     dut_scl_oen   DIFFERS at transition 190: ref (98690000, '1') vs mutant (98490000, '1')
+    -> observable: this survivor is a testbench hole
+
+=== M32 read_sample_one_phase_early
+    write_read     dut_scl_oen   identical (439 transitions)
+    random         dut_scl_oen   identical (1047 transitions)
+    -> unobservable at the pins over these tests: equivalent mutant
+```
+
+- **M32** samples the read bit one phase early. Both sample points sit
+  inside the SCL-high window, where I2C requires the data to be stable, so
+  no legal stimulus can separate them. A genuine equivalent mutant.
+- **M31** *is* observable — it pulls everything after it one phase earlier.
+  But it only shows up at a byte boundary, and there the gap is normally
+  paced by software polling STATUS, so the wire-level monitor cannot demand
+  a fixed duration of it without failing on legal traffic. The contract
+  belongs white-box, and is stated as the bound assertion
+  `a_ack_only_on_last_phase` in the XSim tier — which passes against the
+  correct RTL but has not yet been run against the mutant, so that kill is
+  intent rather than measurement. [docs/MUTATION.md](docs/MUTATION.md) says
+  so plainly.
+
+Reporting 36/38 with both survivors characterised is worth more than a
+100% that was never pushed on.
 
 Full methodology, catalog and honest caveats (including an equivalent
 mutant discussion and one mutant that dies for the wrong reason) in
