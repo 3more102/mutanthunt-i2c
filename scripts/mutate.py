@@ -104,16 +104,22 @@ def hunt(m, tests, all_tests=False):
     results_dir = (wdir.relative_to(ROOT) / "results").as_posix()
     (wdir / "results").mkdir(exist_ok=True)
 
-    killers = []
+    killers, invalid_runs = [], []
     for t in tests:
         status, checks, errors, log = run_test(
             t, build_dir=build_dir, results_dir=results_dir, timeout=300)
-        if status != "PASS":
-            killers.append(f"{t}({status.lower()})" if status != "FAIL" else t)
+        if status == "FAIL":
+            killers.append(t)
             if not all_tests:
                 break
+        elif status != "PASS":
+            invalid_runs.append(f"{t}({status.lower()})")
     dt = time.time() - t0
-    return ("KILLED" if killers else "SURVIVED"), killers, dt
+    if killers:
+        return "KILLED", killers + invalid_runs, dt
+    if invalid_runs or not tests:
+        return "INCONCLUSIVE", invalid_runs, dt
+    return "SURVIVED", [], dt
 
 
 def main():
@@ -153,16 +159,19 @@ def main():
             status, killers, dt = futs[m["id"]].result()
             rows.append((m, status, killers, dt))
             tag = {"KILLED": "kill", "SURVIVED": "LIVE",
-                   "BUILD_ERROR": "berr", "NOT_APPLIED": "napp"}[status]
+                   "BUILD_ERROR": "berr", "NOT_APPLIED": "napp", "INCONCLUSIVE": "inc"}[status]
             by = ", ".join(killers) if killers else "-"
             print(f"  [{tag}] {m['id']} {m['name']:<32} {by:<28} {dt:5.1f}s")
 
     killed = sum(1 for _, s, _, _ in rows if s == "KILLED")
     survived = [(m, k) for m, s, k, _ in rows if s == "SURVIVED"]
+    incomplete = sum(s not in {"KILLED", "SURVIVED"} for _, s, _, _ in rows)
     score = (100 * killed // len(rows)) if rows else 0
 
     print("")
     print(f"mutation score: {killed}/{len(rows)} killed ({score}%)")
+    if incomplete:
+        print(f"incomplete evidence for {incomplete} mutant(s)")
     if survived:
         print("survivors:")
         for m, _ in survived:
@@ -171,11 +180,12 @@ def main():
     md = ["# Mutation campaign", "",
           f"- mutants: **{len(rows)}**",
           f"- killed: **{killed}**",
+          f"- incomplete evidence: **{incomplete}**",
           f"- mutation score: **{score}%**", "",
-          "| id | file | injected defect | result | first killed by | s |",
+          "| id | file | injected defect | result | evidence | s |",
           "|---|---|---|---|---|---|"]
     for m, s, k, dt in rows:
-        by = ", ".join(k) if k else "survived"
+        by = ", ".join(k) if k else "-"
         md.append(f"| {m['id']} | {m['file']} | {m['name']} | {s} | {by} | {dt:.0f} |")
     md.append("")
     if survived:
@@ -188,7 +198,7 @@ def main():
 
     if not args.keep:
         shutil.rmtree(WORK, ignore_errors=True)
-    return 0
+    return 2 if incomplete else 0
 
 
 if __name__ == "__main__":

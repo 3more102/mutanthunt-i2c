@@ -24,7 +24,16 @@ For each mutant `scripts/mutate.py`:
 1. copies `rtl/` into a private work directory and applies the defect,
 2. rebuilds against the unmodified testbench,
 3. runs tests in a fixed order until one fails (early exit),
-4. records which test killed it, or reports it as a survivor.
+4. records which test killed it, or reports it as a survivor only when every
+   selected test returned a valid PASS.
+
+Only an explicit FAIL from the requested test counts as a kill. A missing,
+unmatched or contradictory verdict, simulator process error, or harness
+timeout is not evidence of detection. The driver continues after such an
+outcome to look for a confirmed failure; if none occurs the mutant is
+inconclusive. Build failures and inconclusive mutants remain in the score
+denominator and cause a nonzero campaign exit. A testbench watchdog that
+reports an explicit FAIL is still a valid kill.
 
 Runaway mutants cannot hang the campaign: the driver times out waiting for
 STATUS.IF, the testbench has a 20 ms watchdog, and the harness has a

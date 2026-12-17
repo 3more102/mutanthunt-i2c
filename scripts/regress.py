@@ -76,13 +76,23 @@ def run_test(test, seed=1, build_dir="build", results_dir="results", timeout=600
             out = out.decode(errors="replace")
         return "TIMEOUT", 0, 1, out + "\n*** killed by harness timeout ***\n"
 
-    m = RESULT_RE.search(log)
-    if not m:
+    except OSError as e:
+        return "SIMERROR", 0, 1, f"could not run simulator: {e}\n"
+
+    if p.returncode != 0:
+        return "SIMERROR", 0, 1, log + f"\n*** simulator exited {p.returncode} ***\n"
+
+    lines = [line.strip() for line in p.stdout.splitlines()
+             if line.lstrip().startswith("TEST_RESULT:")]
+    if not lines:
         return "NORESULT", 0, 1, log
-    status = m.group(1)
-    checks = int(m.group(3))
-    errors = int(m.group(4) or 0)
-    return status, checks, errors, log
+    match = RESULT_RE.fullmatch(lines[0]) if len(lines) == 1 else None
+    if match is None or match.group(2) != test:
+        return "BADRESULT", 0, 1, log
+    status, _, checks, errors = match.groups()
+    if (status == "PASS" and errors is not None) or (status == "FAIL" and not int(errors or 0)):
+        return "BADRESULT", 0, 1, log
+    return status, int(checks), int(errors or 0), log
 
 
 def merge_coverage(results_dir="results"):
