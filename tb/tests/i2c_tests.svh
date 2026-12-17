@@ -550,6 +550,63 @@
   //======================================================================
   // dispatcher
   //======================================================================
+  // RXR is software-visible state, not the working TX/RX shifter.
+  task automatic test_rxr_retention;
+    reg ok, al, rxack, to;
+    reg [7:0] rxr;
+    reg [31:0] d;
+    begin
+      u_api.configure(PRESCALE_DEF, 1'b0);
+      u_api.mem_write(SLAVE_ADDR, 8'h32, 8'hA5, ok);
+      u_log.check(ok, "RXR retention: preload A5");
+      u_api.mem_write(SLAVE_ADDR, 8'h33, 8'h6C, ok);
+      u_log.check(ok, "RXR retention: preload 6C");
+      u_apb.read(ADDR_RXR, d);
+      u_log.check_eq(d, 32'h00, "TX commands cannot change reset RXR");
+
+      u_api.mem_read(SLAVE_ADDR, 8'h32, 1, ok);
+      u_log.check(ok, "RXR retention: READ+STOP completed");
+      u_apb.read(ADDR_RXR, d);
+      u_log.check_eq(d, 32'hA5, "READ+STOP publishes the received byte");
+
+      u_apb.write(ADDR_TXR, {24'h0, SLAVE_ADDR, I2C_WRITE});
+      u_apb.write(ADDR_CMD, (32'h1 << CMD_STA) | (32'h1 << CMD_WR));
+      u_apb.read(ADDR_STATUS, d);
+      u_log.check(d[ST_TIP] === 1'b1, "RXR observed during START+WRITE");
+      u_apb.read(ADDR_RXR, d);
+      u_log.check_eq(d, 32'hA5, "RXR stable while START+WRITE shifts the address");
+      u_api.wait_done(to);
+      u_apb.read(ADDR_STATUS, d);
+      u_log.check(!to && !d[ST_RXACK] && !d[ST_AL], "address transfer completed");
+      u_sb.push_exp({24'h0, SLAVE_ADDR, I2C_WRITE}, d[ST_RXACK], DIR_ADDR);
+      u_apb.read(ADDR_RXR, d);
+      u_log.check_eq(d, 32'hA5, "RXR stable after START+WRITE finishes");
+      u_apb.write(ADDR_CMD, 32'h1 << CMD_IACK);
+
+      u_api.tx_byte(8'h33, 1'b0, 1'b0, rxack, al, to);
+      u_log.check(!rxack && !al && !to, "pointer transfer completed");
+      u_api.tx_byte({SLAVE_ADDR, I2C_READ}, 1'b1, 1'b0, rxack, al, to);
+      u_log.check(!rxack && !al && !to, "repeated START completed");
+      u_apb.read(ADDR_CMD, d);
+      u_log.check(!d[CMD_RD], "no receive command pending before second read");
+      u_apb.write(ADDR_CMD, (32'h1 << CMD_RD) | (32'h1 << CMD_ACK));
+      u_apb.read(ADDR_STATUS, d);
+      u_log.check(d[ST_TIP] === 1'b1, "RXR observed during READ");
+      u_apb.read(ADDR_RXR, d);
+      u_log.check_eq(d, 32'hA5, "RXR continues to show the last completed byte during READ");
+      u_api.wait_done(to);
+      u_log.check(!to, "RXR retention: READ without STOP completed");
+      u_apb.read(ADDR_RXR, d);
+      u_log.check_eq(d, 32'h6C, "READ without STOP publishes the new byte");
+      u_sb.push_exp(8'h6C, 1'b1, DIR_RD);
+      u_apb.write(ADDR_CMD, 32'h1 << CMD_IACK);
+
+      u_api.issue(1'b0, 1'b1, 1'b0, 1'b0, 1'b0, al, rxr, rxack, to);
+      u_log.check(!al && !to, "STOP-only completed");
+      u_log.check_eq({24'h0, rxr}, 32'h6C, "STOP-only does not replace RXR");
+    end
+  endtask
+
   task automatic run_test;
     begin
       if      (test_name == "smoke")         test_smoke();
@@ -565,6 +622,7 @@
       else if (test_name == "irq")           test_irq();
       else if (test_name == "random")        test_random();
       else if (test_name == "foreign_stop")  test_foreign_stop();
+      else if (test_name == "rxr_retention") test_rxr_retention();
 `ifdef SV_RANDOM
       else if (test_name == "random_sv")     test_random_sv();
 `endif
