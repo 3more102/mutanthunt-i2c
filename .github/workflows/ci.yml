@@ -12,6 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check harness verdicts
+        run: python3 -m unittest discover -s tests -p test_harness_results.py
+
       - name: Install Icarus Verilog
         run: |
           sudo apt-get update
