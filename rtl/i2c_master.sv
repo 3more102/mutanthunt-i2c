@@ -62,7 +62,8 @@ module i2c_master (
   reg        cmd_sta, cmd_sto, cmd_rd, cmd_wr, cmd_ack_bit;
   reg        st_al, st_if;
 
-  wire [7:0] rxr;
+  reg  [7:0] rxr;
+  wire [7:0] rx_shift;
   wire       done;        // byte engine finished a command
   wire       rxack;
   wire       busy;
@@ -124,6 +125,14 @@ module i2c_master (
       cmd_rd  <= 1'b0;
       cmd_wr  <= 1'b0;
     end
+  end
+
+  // RXR holds the last completed receive. The byte engine shares a
+  // shifter for TX and RX, so exposing it directly leaks in-flight bytes
+  // (including transmit bytes) into this software-visible register.
+  always @(posedge pclk or negedge presetn) begin
+    if (!presetn) rxr <= 8'h00;
+    else if (ctrl_en && cmd_rd && done && !al_pulse) rxr <= rx_shift;
   end
 
   //----------------------------------------------------------------------
@@ -195,7 +204,7 @@ module i2c_master (
     .ack_out  (rxack),
     .i2c_busy (busy),
     .i2c_al   (al_pulse),
-    .dout     (rxr),
+    .dout     (rx_shift),
     .scl_i    (scl_i),
     .scl_o    (scl_o),
     .scl_oen  (scl_oen),

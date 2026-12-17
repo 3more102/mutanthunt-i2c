@@ -72,6 +72,11 @@ Legal combinations:
 | 0   | 1   | 1  | 0  | receive then STOP                         |
 | 0   | 1   | 0  | 0  | STOP only                                 |
 
+### RXR
+RXR resets to zero and holds the last byte from a completed receive
+command (with or without STOP). Transmits, partial receives, and aborted
+commands do not change it.
+
 ### STATUS
 - **RXACK** — the ACK bit returned by the slave, `0 = ACK`.  Updated only
   after a byte the master *transmitted*; after a read the master drove the
