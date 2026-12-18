@@ -39,6 +39,10 @@ outside this map.
 - **IEN** — interrupt enable.  `irq = IF & IEN`.
 
 ### PRESCALE
+The divider is sampled when a command is accepted. Writing PRESCALE during an
+active command updates the register for the next command without changing the
+active command.
+
 One bus *phase* lasts `PRESCALE + 1` PCLK cycles.  A data bit is four
 phases plus one idle phase while the byte sequencer hands the next command
 to the bit engine, so:
