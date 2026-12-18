@@ -59,7 +59,9 @@ outside the intended window.
 Writes are accepted only while `EN = 1` **and** `TIP = 0`.  A write during a
 transfer is silently dropped so it cannot corrupt a command in flight.
 Hardware clears STA/STO/RD/WR when the command retires.  IACK is
-independent of EN/TIP and only clears IF.
+independent of EN/TIP and only clears IF. Setting RD and WR together drops the transfer request
+(without starting a byte or raising PSLVERR); IACK remains independent and
+still clears IF if set in the same write.
 
 Legal combinations:
 

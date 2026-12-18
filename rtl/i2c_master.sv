@@ -97,7 +97,11 @@ module i2c_master (
   // Writes are accepted only while the core is enabled and idle (TIP=0);
   // a write during a transfer is ignored so it cannot corrupt it.
   //----------------------------------------------------------------------
-  wire cmd_write = wr_en & (paddr == ADDR_CMD) & ctrl_en & ~tip;
+  // A command describes at most one byte direction. Allowing both lets
+  // the byte sequencer transmit while the CSR block treats it as a receive.
+  // IACK is decoded separately, so a conflicting transfer does not mask it.
+  wire cmd_conflict = pwdata[CMD_RD] & pwdata[CMD_WR];
+  wire cmd_write = wr_en & (paddr == ADDR_CMD) & ctrl_en & ~tip & ~cmd_conflict;
 
   always @(posedge pclk or negedge presetn) begin
     if (!presetn) begin

@@ -144,14 +144,14 @@ MUTANTS = [
     dict(
         id="M19", file="i2c_master.sv", name="cmd_accepted_during_transfer",
         expect="csr: a CMD write mid transfer corrupts the running command",
-        old="wire cmd_write = wr_en & (paddr == ADDR_CMD) & ctrl_en & ~tip;",
-        new="wire cmd_write = wr_en & (paddr == ADDR_CMD) & ctrl_en;",
+        old="wire cmd_write = wr_en & (paddr == ADDR_CMD) & ctrl_en & ~tip & ~cmd_conflict;",
+        new="wire cmd_write = wr_en & (paddr == ADDR_CMD) & ctrl_en & ~cmd_conflict;",
     ),
     dict(
         id="M20", file="i2c_master.sv", name="cmd_accepted_while_disabled",
         expect="csr: CMD is honoured even with CTRL.EN low",
-        old="wire cmd_write = wr_en & (paddr == ADDR_CMD) & ctrl_en & ~tip;",
-        new="wire cmd_write = wr_en & (paddr == ADDR_CMD) & ~tip;",
+        old="wire cmd_write = wr_en & (paddr == ADDR_CMD) & ctrl_en & ~tip & ~cmd_conflict;",
+        new="wire cmd_write = wr_en & (paddr == ADDR_CMD) & ~tip & ~cmd_conflict;",
     ),
     dict(
         id="M21", file="i2c_master.sv", name="al_flag_not_sticky",

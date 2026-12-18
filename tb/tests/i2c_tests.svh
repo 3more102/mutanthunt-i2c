@@ -89,6 +89,17 @@
       u_log.check(!to, "csr: address byte never completed");
       u_apb.read(ADDR_STATUS, d);
       u_sb.push_exp({24'h0, SLAVE_ADDR, I2C_WRITE}, d[ST_RXACK], DIR_ADDR);
+      // RD and WR cannot both describe a single byte. Drop those
+      // transfer bits even when idle, but honor the independent IACK.
+      u_log.check(d[ST_IF] === 1'b1, "completed address should set IF");
+      u_apb.write_chk(ADDR_CMD, (32'h1 << CMD_RD) | (32'h1 << CMD_WR) |
+                                 (32'h1 << CMD_IACK), err);
+      u_log.check(err === 1'b0, "conflicting CMD uses a mapped address");
+      u_apb.read(ADDR_CMD, d);
+      u_log.check_eq(d, 32'h0, "conflicting RD/WR command must not become pending");
+      u_apb.read(ADDR_STATUS, d);
+      u_log.check(d[ST_TIP] === 1'b0, "conflicting RD/WR must not start a byte");
+      u_log.check(d[ST_IF] === 1'b0, "IACK must still clear IF on conflicting RD/WR");
       u_apb.write(ADDR_CMD, 32'h1 << CMD_IACK);
       u_api.issue(1'b0, 1'b1, 1'b0, 1'b0, 1'b0, al, rxr, rxack, to);  // STOP only
       u_log.check(!to, "csr: STOP command never completed");
