@@ -46,7 +46,7 @@ ifdef WAVES
 ARGS += +WAVES
 endif
 
-.PHONY: all run regress mutants waves lint clean
+.PHONY: all run test-prescale regress mutants waves lint clean
 
 all: $(SIM)
 
@@ -58,7 +58,14 @@ run: $(SIM)
 	@mkdir -p $(RESULTS)
 	$(VVP) $(SIM) $(ARGS)
 
-regress: $(SIM)
+test-prescale: $(BUILD)/prescale.vvp
+	$(VVP) $<
+
+$(BUILD)/prescale.vvp: $(RTL) tb/tb_prescale_snapshot.sv
+	@mkdir -p $(BUILD)
+	$(IVERILOG) -g2012 -s tb_prescale_snapshot -o $@ $(RTL) tb/tb_prescale_snapshot.sv
+
+regress: $(SIM) test-prescale
 	$(PYTHON) scripts/regress.py
 
 mutants:

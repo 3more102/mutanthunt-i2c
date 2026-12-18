@@ -57,7 +57,7 @@ module i2c_master (
   // registers
   //----------------------------------------------------------------------
   reg        ctrl_en, ctrl_ien;
-  reg [15:0] prescale;
+  reg [15:0] prescale, cmd_prescale;
   reg [7:0]  txr;
   reg        cmd_sta, cmd_sto, cmd_rd, cmd_wr, cmd_ack_bit;
   reg        st_al, st_if;
@@ -101,6 +101,7 @@ module i2c_master (
 
   always @(posedge pclk or negedge presetn) begin
     if (!presetn) begin
+      cmd_prescale <= 16'h0000;
       cmd_sta     <= 1'b0;
       cmd_sto     <= 1'b0;
       cmd_rd      <= 1'b0;
@@ -113,6 +114,7 @@ module i2c_master (
       cmd_rd  <= 1'b0;
       cmd_wr  <= 1'b0;
     end else if (cmd_write) begin
+      cmd_prescale <= prescale;
       cmd_sta     <= pwdata[CMD_STA];
       cmd_sto     <= pwdata[CMD_STO];
       cmd_rd      <= pwdata[CMD_RD];
@@ -184,7 +186,7 @@ module i2c_master (
     .clk      (pclk),
     .rst_n    (presetn),
     .ena      (ctrl_en),
-    .prescale (prescale),
+    .prescale (tip ? cmd_prescale : prescale),
     .start    (cmd_sta),
     .stop     (cmd_sto),
     .read     (cmd_rd),
