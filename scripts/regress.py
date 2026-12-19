@@ -104,14 +104,23 @@ def merge_coverage(results_dir="results"):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tests", nargs="*", default=None)
+    ap.add_argument("--tests", nargs="+", default=None)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--results", default="results")
     args = ap.parse_args()
 
-    tests = args.tests or discover_tests()
+    available = discover_tests()
+    tests = available if args.tests is None else args.tests
+    seen = set()
+    for test in tests:
+        if test not in available:
+            ap.error(f"unknown or unsupported test: {test}")
+        if test in seen:
+            ap.error(f"duplicate test selection: {test}")
+        seen.add(test)
+
     results_dir = ROOT / args.results
     if results_dir.exists():
         for f in results_dir.glob("*.cov"):
